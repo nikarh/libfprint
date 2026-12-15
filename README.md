@@ -19,6 +19,29 @@
 
 </div>
 
+## This fork
+
+[libfprint](https://gitlab.freedesktop.org/libfprint/libfprint) with two fixes for fingerprint readers that fail to
+start, such as the Synaptics 06cb:00f9 in my ThinkPad P14s Gen 5. `main` is the latest libfprint release with my commits
+on top.
+
+- **A reader that failed once works again.** libfprint left the USB device open when the driver couldn't start the
+  reader. From then on every attempt failed with "Device 06cb:00f9 is already open", until `fprintd` was restarted.
+- **Synaptics readers are reset and tried again** when they don't accept the first command. After some boots they answer
+  with error 789 and a stalled endpoint.
+
+**Installing on Arch:** `libfprint-nikarh-git` from [my pacman repository](https://github.com/nikarh/arch-repo). It
+replaces `libfprint`. Once a libfprint release has both fixes, this fork is no longer needed.
+
+**Syncing with upstream:** for a new release, `1.94.101` here, the commits are rebased onto it, so `main` is
+force-pushed:
+
+```sh
+git fetch --tags upstream
+git rebase --onto v1.94.101 v1.94.100 main
+git push --force-with-lease origin main
+```
+
 ## History
 
 **LibFPrint** was originally developed as part of an
