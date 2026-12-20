@@ -1429,6 +1429,8 @@ dev_init (FpDevice *device)
 
   G_DEBUG_HERE ();
 
+  /* Only closing frees it, an open that failed doesn't. */
+  g_clear_object (&self->interrupt_cancellable);
   self->interrupt_cancellable = g_cancellable_new ();
 
   /* Claim usb interface */
