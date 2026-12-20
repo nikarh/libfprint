@@ -1358,6 +1358,37 @@ err_close:
   fpi_device_probe_complete (device, NULL, NULL, error);
 }
 
+static void fps_init_msg_cb (FpiDeviceSynaptics *self,
+                             bmkt_response_t    *resp,
+                             GError             *error);
+
+/* After some boots the sensor stalls the endpoint on the first command, and
+ * every later open fails the same way. A reset gets it out of that state, as
+ * in dev_probe(). */
+static gboolean
+reset_and_retry_init (FpiDeviceSynaptics *self)
+{
+  GUsbDevice *usb_dev = fpi_device_get_usb_device (FP_DEVICE (self));
+
+  g_autoptr(GError) error = NULL;
+
+  if (self->init_retried)
+    return FALSE;
+  self->init_retried = TRUE;
+
+  if (!g_usb_device_release_interface (usb_dev, 0, 0, &error) ||
+      !g_usb_device_reset (usb_dev, &error) ||
+      !g_usb_device_claim_interface (usb_dev, 0, 0, &error))
+    {
+      g_warning ("Resetting fingerprint sensor failed: %s", error->message);
+      return FALSE;
+    }
+
+  synaptics_sensor_cmd (self, self->cmd_seq_num, BMKT_CMD_FPS_INIT, NULL, 0, fps_init_msg_cb);
+
+  return TRUE;
+}
+
 static void
 fps_init_msg_cb (FpiDeviceSynaptics *self,
                  bmkt_response_t    *resp,
@@ -1366,7 +1397,17 @@ fps_init_msg_cb (FpiDeviceSynaptics *self,
   if (error)
     {
       if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
-        g_clear_error (&error);
+        {
+          g_clear_error (&error);
+        }
+      else if (g_error_matches (error, G_USB_DEVICE_ERROR, G_USB_DEVICE_ERROR_NOT_SUPPORTED) &&
+               reset_and_retry_init (self))
+        {
+          g_message ("Initializing fingerprint sensor failed, trying again after a reset: %s",
+                     error->message);
+          g_error_free (error);
+          return;
+        }
 
       fpi_device_open_complete (FP_DEVICE (self), error);
       return;
@@ -1432,6 +1473,7 @@ dev_init (FpDevice *device)
   /* Only closing frees it, an open that failed doesn't. */
   g_clear_object (&self->interrupt_cancellable);
   self->interrupt_cancellable = g_cancellable_new ();
+  self->init_retried = FALSE;
 
   /* Claim usb interface */
   if (!g_usb_device_claim_interface (fpi_device_get_usb_device (device), 0, 0, &error))
